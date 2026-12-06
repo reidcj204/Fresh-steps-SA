@@ -1,9 +1,127 @@
-FRESH STEPS SA
-Your store control centre
 
-Admin Login
-Admin email
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fresh Steps SA Admin</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:20px;background:#10131a;color:white;font-family:Arial}
+main{max-width:950px;margin:auto}
+h1{color:#8df0c0}
+.card{background:#202938;padding:18px;border-radius:12px;margin:14px 0}
+input,button,select{padding:13px;border:0;border-radius:7px;margin:5px;font-size:16px}
+input{width:95%;max-width:350px}
+button{background:#8df0c0;font-weight:bold}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stat{background:#303c4d;padding:18px;border-radius:10px}
+.number{font-size:25px;font-weight:bold;margin-top:8px}
+.order{border-top:1px solid #667080;padding:12px 0}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>FRESH STEPS SA</h1>
+<p>Your store control centre</p>
 
-Password
+<section class="card" id="login">
+<h2>Admin Login</h2>
+<input id="email" type="email" placeholder="Admin email">
+<input id="password" type="password" placeholder="Password">
+<button onclick="login()">Log in</button>
+<p id="message"></p>
+</section>
 
-Log in
+<section id="dashboard" class="hidden">
+<div class="card">
+<h2>Welcome to your dashboard</h2>
+<button onclick="loadOrders()">Refresh orders</button>
+<button onclick="logout()">Log out</button>
+</div>
+<div class="stats">
+<div class="stat">Total orders<div class="number" id="count">0</div></div>
+<div class="stat">Total order value<div class="number" id="sales">R0</div></div>
+<div class="stat">New orders<div class="number" id="new">0</div></div>
+</div>
+<div class="card">
+<h2>Customer orders</h2>
+<div id="orders">Loading...</div>
+</div>
+</section>
+</main>
+
+<script>
+const db=window.supabase.createClient(
+"https://kiesnoxrapdkiumebtqu.supabase.co",
+"sb_publishable_bP_VvoQsPir793982dEJSw_B5Ue-p5B"
+);
+
+async function login(){
+ const message=document.getElementById("message");
+ message.textContent="Signing in...";
+ const {error}=await db.auth.signInWithPassword({
+  email:document.getElementById("email").value.trim(),
+  password:document.getElementById("password").value
+ });
+ if(error){message.textContent=error.message;return;}
+ showDashboard();
+}
+async function logout(){
+ await db.auth.signOut();
+ document.getElementById("dashboard").classList.add("hidden");
+ document.getElementById("login").classList.remove("hidden");
+}
+async function showDashboard(){
+ document.getElementById("login").classList.add("hidden");
+ document.getElementById("dashboard").classList.remove("hidden");
+ await loadOrders();
+}
+async function loadOrders(){
+ const area=document.getElementById("orders");
+ area.textContent="Loading orders...";
+ const {data,error}=await db.from("orders").select("*").order("created_at",{ascending:false});
+ if(error){area.textContent=error.message;return;}
+ document.getElementById("count").textContent=data.length;
+ document.getElementById("sales").textContent="R"+data.reduce((s,o)=>s+Number(o.total||0),0).toFixed(2);
+ document.getElementById("new").textContent=data.filter(o=>(o.status||"new")==="new").length;
+ if(!data.length){area.textContent="No orders yet.";return;}
+ area.innerHTML="";
+ data.forEach(o=>{
+  const div=document.createElement("div");
+  div.className="order";
+  const title=document.createElement("h3");
+  title.textContent="Order "+o.id;
+  const info=document.createElement("p");
+  info.textContent=(o.customer_name||"Customer")+" | "+(o.phone||"")+" | R"+Number(o.total||0).toFixed(2);
+  const address=document.createElement("p");
+  address.textContent="Delivery: "+(o.delivery_address||"");
+  const select=document.createElement("select");
+  ["new","processing","shipped","completed","cancelled"].forEach(s=>{
+   const option=document.createElement("option");
+   option.value=s;option.textContent=s;
+   if(s===(o.status||"new"))option.selected=true;
+   select.appendChild(option);
+  });
+  select.onchange=async()=>{
+   const {error}=await db.from("orders").update({status:select.value}).eq("id",o.id);
+   if(error)alert(error.message);else loadOrders();
+  };
+  div.append(title,info,address,select);
+  area.appendChild(div);
+ });
+}
+db.auth.getSession().then(({data})=>{if(data.session)showDashboard();});
+db.channel("orders-live").on("postgres_changes",
+{event:"INSERT",schema:"public",table:"orders"},()=>{
+ loadOrders();
+ if("Notification" in window&&Notification.permission==="granted")
+ new Notification("Fresh Steps SA",{body:"A new order has arrived!"});
+}).subscribe();
+if("Notification" in window&&Notification.permission==="default")
+Notification.requestPermission();
+</script>
+</body>
+</html>
